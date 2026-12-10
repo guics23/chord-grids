@@ -8,6 +8,7 @@
   :root {
     --cell: 52px;
     --gutter: 70px;
+    --fade: 40px; /* space + gradient between the button panel and the cells */
     --bg: #fafaf8;
     --line: #c9c9c4;
     --seam: #333;
@@ -57,6 +58,12 @@
   }
   /* Opaque so cells scrolled underneath are hidden */
   .gutter.left { position: sticky; left: 0; z-index: 1; background: var(--panel); }
+  /* Gradient strip to the right of the panel: cells fade out as they slide under it */
+  .gutter.left::after {
+    content: ''; position: absolute; top: 0; bottom: 0; left: 100%;
+    width: var(--fade); pointer-events: none;
+    background: linear-gradient(to right, rgba(250, 250, 248, 0.95), rgba(250, 250, 248, 0.4));
+  }
 
   .remove, .dup {
     width: 26px; height: 26px; border-radius: 50%; padding: 0;
@@ -71,7 +78,8 @@
   .dup:hover { color: #fff; background: var(--filled); border-color: var(--filled); }
   .remove:disabled { visibility: hidden; }
 
-  .cells { display: flex; border: 1px solid var(--line); }
+  /* Margin on both sides keeps the board symmetric (middle segment stays centered) */
+  .cells { display: flex; border: 1px solid var(--line); margin: 0 var(--fade); }
   .cell {
     width: var(--cell); height: var(--cell);
     border: 0; border-right: 1px solid var(--line);
@@ -334,6 +342,8 @@
   }
   window.addEventListener('resize', () => { lastX = NaN; onScrollEnded(); });
 
+  // Don't let the browser restore the old scroll position on reload
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   render();
   centerMiddle();
   placeGuides();
