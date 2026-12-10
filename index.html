@@ -202,6 +202,13 @@
     a.play().catch(() => {});
   }
 
+  // Play the chord tones of the middle segment together
+  function playChord(row) {
+    for (let i = PER; i < 2 * PER; i++) {
+      if (isChord(row.cells[i])) playCell(i);
+    }
+  }
+
   function parseKey(data) {
     const k = data && !Array.isArray(data) ? KEYS.indexOf(data.key) : -1;
     return k >= 0 ? k : null;
@@ -265,8 +272,15 @@
       const label = document.createElement('div');
       label.className = 'label';
       label.textContent = row.label || defaultLabel(r);
-      label.title = (row.label || defaultLabel(r)) + ' (click to rename)';
-      label.onclick = () => editLabel(row, r, label);
+      label.title = (row.label || defaultLabel(r)) + ' (click to rename · Ctrl+click to play chord)';
+      label.onclick = e => {
+        if (e.ctrlKey || e.metaKey) playChord(row);
+        else editLabel(row, r, label);
+      };
+      // On macOS Ctrl+click arrives as a context menu event
+      label.oncontextmenu = e => {
+        if (e.ctrlKey) { e.preventDefault(); playChord(row); }
+      };
 
       const rm = document.createElement('button');
       rm.className = 'remove';
