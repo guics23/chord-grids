@@ -33,12 +33,13 @@
   }
   .rows { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 8px; }
 
-  /* Dashed guide lines fixed to the viewport, behind the rows. They sit where the
+  /* Dashed guide lines fixed to the viewport, drawn over the rows. They sit where the
      segment seams are when the middle segment is centered; scroll horizontally
-     to slide any cell boundary under them. Top is set from JS to follow the rows. */
+     to slide any cell boundary under them (scroll snaps to cell edges).
+     Top is set from JS to follow the rows. */
   .guide {
-    position: fixed; top: 120px; bottom: 0; width: 0;
-    border-left: 2px dashed #bdbdb8;
+    position: fixed; top: 120px; bottom: 0; width: 0; z-index: 2;
+    border-left: 2px dashed rgba(0, 0, 0, 0.3);
     pointer-events: none;
   }
   /* viewport center ± 6 cells, centered on the 3px seam */
@@ -238,6 +239,38 @@
   }
   window.addEventListener('scroll', placeGuides, { passive: true });
   window.addEventListener('resize', placeGuides);
+
+  // After horizontal scrolling stops, nudge so the nearest cell edge sits under the guides
+  function snapToCells() {
+    const firstRowCells = rowsEl.querySelectorAll('.row:first-child .cell');
+    if (!firstRowCells.length) return;
+    const g = guides[0].getBoundingClientRect();
+    const target = g.left + 1; // center of the 2px dashed line
+    let best = Infinity;
+    firstRowCells.forEach(c => {
+      const r = c.getBoundingClientRect();
+      // center of the cell's right border (3px on seams, 1px otherwise)
+      const edge = r.right - (c.classList.contains('seam') ? 1.5 : 0.5);
+      const d = edge - target;
+      if (Math.abs(d) < Math.abs(best)) best = d;
+    });
+    if (Math.abs(best) > 0.75) window.scrollBy({ left: best, behavior: 'smooth' });
+  }
+  let lastX = window.scrollX, snapTimer;
+  function onScrollEnded() {
+    if (window.scrollX === lastX) return; // vertical-only scroll
+    lastX = window.scrollX;
+    snapToCells();
+  }
+  if ('onscrollend' in window) {
+    window.addEventListener('scrollend', onScrollEnded);
+  } else {
+    window.addEventListener('scroll', () => {
+      clearTimeout(snapTimer);
+      snapTimer = setTimeout(onScrollEnded, 150);
+    }, { passive: true });
+  }
+  window.addEventListener('resize', () => { lastX = NaN; onScrollEnded(); });
 
   render();
   centerMiddle();
