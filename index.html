@@ -158,7 +158,7 @@
 </head>
 <body>
   <div class="toolbar">
-    <label class="key" title="Which note is 1 (Ctrl+click a cell to hear it)">1 =
+    <label class="key" title="Which note is 1 (click a cell to hear it)">1 =
       <select id="key"></select>
     </label>
     <button id="export" title="Download the grid as a JSON file">Save</button>
@@ -309,7 +309,7 @@
         const pos = i % PER;
         const btn = document.createElement('button');
         btn.className = 'cell';
-        btn.title = 'Click: change note · Right-click or Shift+click: scale tone ↔ chord tone · Ctrl+click: play';
+        btn.title = 'Click: play · Ctrl+click: change note · Right-click or Shift+click: scale tone ↔ chord tone';
         if (i === PER - 1 || i === 2 * PER - 1) btn.classList.add('seam');
         paintCell(btn, state, pos);
         // Apply the same new value to this position in all 3 segments
@@ -322,13 +322,14 @@
           save();
         };
         btn.onclick = e => {
-          if (e.ctrlKey || e.metaKey) { playCell(i); return; }
-          applyAll(e.shiftKey ? toggleChord(data[i]) : clickValue(data[i], pos));
+          if (e.shiftKey) { applyAll(toggleChord(data[i])); return; }
+          if (e.ctrlKey || e.metaKey) { applyAll(clickValue(data[i], pos)); return; }
+          playCell(i);
         };
         btn.oncontextmenu = e => {
           e.preventDefault();
           // On macOS Ctrl+click arrives as a context menu event
-          if (e.ctrlKey) { playCell(i); return; }
+          if (e.ctrlKey) { applyAll(clickValue(data[i], pos)); return; }
           applyAll(toggleChord(data[i]));
         };
         cellBtns.push(btn);
