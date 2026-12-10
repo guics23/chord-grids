@@ -18,6 +18,9 @@
     --chord: #2e8b45;
     --chord-text: #fff;
     --filled: #2e8b45;
+    --panel: #3a3a3a;
+    --panel-btn: #5a5a5a;
+    --panel-text: #e6e6e6;
     --muted: #888;
   }
   * { box-sizing: border-box; }
@@ -53,19 +56,19 @@
     display: flex; align-items: center; justify-content: center; gap: 4px;
   }
   /* Opaque so cells scrolled underneath are hidden */
-  .gutter.left { position: sticky; left: 0; z-index: 1; background: var(--bg); }
+  .gutter.left { position: sticky; left: 0; z-index: 1; background: var(--panel); }
 
   .remove, .dup {
     width: 26px; height: 26px; border-radius: 50%; padding: 0;
-    border: 1px solid var(--line); background: var(--bg);
-    color: var(--muted); font-size: 16px; line-height: 1;
-    cursor: pointer; opacity: 0.35; transition: opacity .15s;
+    border: 1px solid var(--panel-btn); background: transparent;
+    color: var(--panel-text); font-size: 16px; line-height: 1;
+    cursor: pointer; opacity: 0.45; transition: opacity .15s;
   }
   .dup { font-size: 14px; }
   .row:hover .remove, .row:hover .dup,
   .remove:focus-visible, .dup:focus-visible { opacity: 1; }
-  .remove:hover { color: #c33; border-color: #c33; }
-  .dup:hover { color: var(--filled); border-color: var(--filled); }
+  .remove:hover { color: #fff; background: #c33; border-color: #c33; }
+  .dup:hover { color: #fff; background: var(--filled); border-color: var(--filled); }
   .remove:disabled { visibility: hidden; }
 
   .cells { display: flex; border: 1px solid var(--line); }
