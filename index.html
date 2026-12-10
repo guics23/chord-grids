@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chord Grid</title>
+<style>
+  :root {
+    --cell: 52px;
+    --gutter: 70px;
+    --bg: #fafaf8;
+    --line: #c9c9c4;
+    --seam: #333;
+    --empty: #efefea;
+    --empty-hover: #e2e2dc;
+    --scale: #c6e8c9;
+    --scale-text: #1d4a24;
+    --chord: #2e8b45;
+    --chord-text: #fff;
+    --filled: #2e8b45;
+    --muted: #888;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); font-family: system-ui, sans-serif; }
+  body { padding: 120px 0 0; }
+
+  .board {
+    position: relative;
+    width: max-content;
+    min-height: calc(100vh - 120px);
+    margin: 0 auto;
+    padding: 0 16px 80px;
+  }
+  .rows { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 8px; }
+
+  /* Dashed guide lines at the two segment joins, running down the page behind the rows */
+  .guide {
+    position: absolute; top: 0; bottom: 0; width: 0;
+    border-left: 2px dashed #bdbdb8;
+    pointer-events: none;
+  }
+  /* board padding + left gutter + cells border + N cells, centered on the 3px seam */
+  .guide.g1 { left: calc(16px + var(--gutter) + 1px + 12 * var(--cell) - 2.5px); }
+  .guide.g2 { left: calc(16px + var(--gutter) + 1px + 24 * var(--cell) - 2.5px); }
+
+  .row { display: flex; align-items: stretch; }
+  .gutter {
+    width: var(--gutter);
+    flex: none;
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+  }
+  .gutter.left { position: sticky; left: 0; z-index: 1; }
+
+  .remove, .dup {
+    width: 26px; height: 26px; border-radius: 50%; padding: 0;
+    border: 1px solid var(--line); background: var(--bg);
+    color: var(--muted); font-size: 16px; line-height: 1;
+    cursor: pointer; opacity: 0.35; transition: opacity .15s;
+  }
+  .dup { font-size: 14px; }
+  .row:hover .remove, .row:hover .dup,
+  .remove:focus-visible, .dup:focus-visible { opacity: 1; }
+  .remove:hover { color: #c33; border-color: #c33; }
+  .dup:hover { color: var(--filled); border-color: var(--filled); }
+  .remove:disabled { visibility: hidden; }
+
+  .cells { display: flex; border: 1px solid var(--line); }
+  .cell {
+    width: var(--cell); height: var(--cell);
+    border: 0; border-right: 1px solid var(--line);
+    background: var(--empty); padding: 0;
+    font: 600 17px/1 system-ui, sans-serif;
+    color: var(--scale-text);
+    cursor: pointer; user-select: none;
+  }
+  .cell:last-child { border-right: 0; }
+  .cell.seam { border-right: 3px solid var(--seam); }
+  .cell:hover:not(.on) { background: var(--empty-hover); }
+  /* scale tone */
+  .cell.on { background: var(--scale); }
+  /* chord tone */
+  .cell.on.chord { background: var(--chord); color: var(--chord-text); }
+
+  .add-wrap { display: flex; justify-content: center; margin-top: 14px; }
+  .add {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 1px solid var(--line); background: #fff;
+    color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer;
+  }
+  .add:hover { color: var(--filled); border-color: var(--filled); }
+</style>
+</head>
+<body>
+  <div class="board" id="board">
+    <div class="guide g1"></div>
+    <div class="guide g2"></div>
+    <div class="rows" id="rows"></div>
+    <div class="add-wrap"><button class="add" id="add" title="Add row">+</button></div>
+  </div>
+
+<script>
+  const SEGMENTS = 3, PER = 12, TOTAL = SEGMENTS * PER;
+  // Index within octave -> label for first click (natural or sharp)
+  const FIRST = ['1','♯1','2','♯2','3','4','♯4','5','♯5','6','♯6','7'];
+  // Accidental positions -> flat spelling for second click
+  const FLAT = { 1:'♭2', 3:'♭3', 6:'♭5', 8:'♭6', 10:'♭7' };
+  const STORE_KEY = 'chord-grid-v1';
+
+  const rowsEl = document.getElementById('rows');
+  let rows = load() || [newRow()];
+
+  function newRow() { return new Array(TOTAL).fill(0); }
+
+  function load() {
+    try {
+      const data = JSON.parse(localStorage.getItem(STORE_KEY));
+      if (Array.isArray(data) && data.length && data.every(r => Array.isArray(r) && r.length === TOTAL)) return data;
+    } catch (e) {}
+    return null;
+  }
+  function save() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(rows)); } catch (e) {}
+  }
+
+  // Cell value = spelling + (chord tone ? 10 : 0)
+  // spelling: 0 = empty, 1 = natural/sharp, 2 = flat (accidentals only)
+  const CHORD = 10;
+  const spelling = v => v % CHORD;
+  const isChord = v => v >= CHORD;
+
+  function nextSpelling(s, pos) {
+    if (s === 0) return 1;
+    if (s === 1 && pos in FLAT) return 2;
+    return 0;
+  }
+
+  // Left click: cycle spelling, keep scale/chord kind (emptying clears it)
+  function clickValue(v, pos) {
+    const s = nextSpelling(spelling(v), pos);
+    return s === 0 ? 0 : s + (isChord(v) ? CHORD : 0);
+  }
+
+  // Right click / shift+click: toggle scale tone <-> chord tone
+  // (on an empty cell, fills it directly as a chord tone)
+  function toggleChord(v) {
+    if (v === 0) return 1 + CHORD;
+    return isChord(v) ? v - CHORD : v + CHORD;
+  }
+
+  function paintCell(btn, v, pos) {
+    const s = spelling(v);
+    btn.textContent = s === 1 ? FIRST[pos] : s === 2 ? FLAT[pos] : '';
+    btn.classList.toggle('on', s !== 0);
+    btn.classList.toggle('chord', s !== 0 && isChord(v));
+  }
+
+  function render() {
+    rowsEl.innerHTML = '';
+    rows.forEach((row, r) => {
+      const rowEl = document.createElement('div');
+      rowEl.className = 'row';
+
+      const left = document.createElement('div');
+      left.className = 'gutter left';
+      const rm = document.createElement('button');
+      rm.className = 'remove';
+      rm.textContent = '×';
+      rm.title = 'Remove row';
+      rm.disabled = rows.length === 1;
+      rm.onclick = () => { rows.splice(r, 1); save(); render(); };
+      const dup = document.createElement('button');
+      dup.className = 'dup';
+      dup.textContent = '⧉';
+      dup.title = 'Duplicate row (adds copy at the end)';
+      dup.onclick = () => { rows.push(row.slice()); save(); render(); };
+      left.append(rm, dup);
+
+      const cells = document.createElement('div');
+      cells.className = 'cells';
+      const btns = [];
+      row.forEach((state, i) => {
+        const pos = i % PER;
+        const btn = document.createElement('button');
+        btn.className = 'cell';
+        btn.title = 'Click: change note · Right-click or Shift+click: scale tone ↔ chord tone';
+        if (i === PER - 1 || i === 2 * PER - 1) btn.classList.add('seam');
+        paintCell(btn, state, pos);
+        // Apply the same new value to this position in all 3 segments
+        const applyAll = v => {
+          for (let seg = 0; seg < SEGMENTS; seg++) {
+            const j = seg * PER + pos;
+            row[j] = v;
+            paintCell(btns[j], v, pos);
+          }
+          save();
+        };
+        btn.onclick = e => {
+          applyAll(e.shiftKey ? toggleChord(row[i]) : clickValue(row[i], pos));
+        };
+        btn.oncontextmenu = e => {
+          e.preventDefault();
+          applyAll(toggleChord(row[i]));
+        };
+        btns.push(btn);
+        cells.appendChild(btn);
+      });
+
+      const right = document.createElement('div');
+      right.className = 'gutter';
+
+      rowEl.append(left, cells, right);
+      rowsEl.appendChild(rowEl);
+    });
+  }
+
+  document.getElementById('add').onclick = () => {
+    rows.push(newRow());
+    save();
+    render();
+  };
+
+  function centerMiddle() {
+    // Board is symmetric, so its center is the center of the middle segment.
+    const board = document.getElementById('board');
+    const rect = board.getBoundingClientRect();
+    const center = rect.left + window.scrollX + rect.width / 2;
+    window.scrollTo({ left: Math.max(0, center - window.innerWidth / 2) });
+  }
+
+  render();
+  centerMiddle();
+</script>
+</body>
+</html>
