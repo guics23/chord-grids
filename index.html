@@ -33,15 +33,17 @@
   }
   .rows { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 8px; }
 
-  /* Dashed guide lines at the two segment joins, running down the page behind the rows */
+  /* Dashed guide lines fixed to the viewport, behind the rows. They sit where the
+     segment seams are when the middle segment is centered; scroll horizontally
+     to slide any cell boundary under them. Top is set from JS to follow the rows. */
   .guide {
-    position: absolute; top: 0; bottom: 0; width: 0;
+    position: fixed; top: 120px; bottom: 0; width: 0;
     border-left: 2px dashed #bdbdb8;
     pointer-events: none;
   }
-  /* board padding + left gutter + cells border + N cells, centered on the 3px seam */
-  .guide.g1 { left: calc(16px + var(--gutter) + 1px + 12 * var(--cell) - 2.5px); }
-  .guide.g2 { left: calc(16px + var(--gutter) + 1px + 24 * var(--cell) - 2.5px); }
+  /* viewport center ± 6 cells, centered on the 3px seam */
+  .guide.g1 { left: calc(50% - 6 * var(--cell) - 2.5px); }
+  .guide.g2 { left: calc(50% + 6 * var(--cell) - 2.5px); }
 
   .row { display: flex; align-items: stretch; }
   .gutter {
@@ -224,11 +226,22 @@
     const board = document.getElementById('board');
     const rect = board.getBoundingClientRect();
     const center = rect.left + window.scrollX + rect.width / 2;
-    window.scrollTo({ left: Math.max(0, center - window.innerWidth / 2) });
+    // clientWidth excludes the vertical scrollbar, matching the fixed guides' 50%
+    window.scrollTo({ left: Math.max(0, center - document.documentElement.clientWidth / 2) });
   }
+
+  // Keep the guides starting at the top of the rows when scrolling vertically
+  const guides = document.querySelectorAll('.guide');
+  function placeGuides() {
+    const top = Math.max(0, rowsEl.getBoundingClientRect().top);
+    guides.forEach(g => { g.style.top = top + 'px'; });
+  }
+  window.addEventListener('scroll', placeGuides, { passive: true });
+  window.addEventListener('resize', placeGuides);
 
   render();
   centerMiddle();
+  placeGuides();
 </script>
 </body>
 </html>
