@@ -7,7 +7,7 @@
 <style>
   :root {
     --cell: 52px;
-    --gutter: 70px;
+    --gutter: 90px;
     --fade: 40px; /* space + gradient between the button panel and the cells */
     --bg: #fafaf8;
     --line: #c9c9c4;
@@ -43,7 +43,7 @@
   .rows {
     position: relative; z-index: 1;
     width: max-content;
-    display: flex; flex-direction: column; gap: 8px;
+    display: flex; flex-direction: column; gap: 12px;
   }
 
   /* Dashed guide lines fixed to the viewport, drawn over the rows. They sit where the
@@ -66,7 +66,24 @@
     display: flex; align-items: center; justify-content: center; gap: 4px;
   }
   /* Opaque so cells scrolled underneath are hidden */
-  .gutter.left { position: sticky; left: 0; z-index: 1; background: var(--panel); }
+  .gutter.left {
+    position: sticky; left: 0; z-index: 1; background: var(--panel);
+    flex-direction: column; gap: 3px; padding: 0 6px;
+  }
+  .gutter .btns { display: flex; gap: 4px; }
+
+  /* Row label (click to rename) */
+  .label {
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--panel-text); font-size: 11px; line-height: 14px;
+    cursor: text; border-radius: 3px; padding: 0 3px;
+  }
+  .label:hover { background: rgba(255, 255, 255, 0.12); }
+  .label-input {
+    width: 100%; font: 11px/14px system-ui, sans-serif;
+    padding: 0 3px; border: 0; border-radius: 3px; outline: 1px solid var(--filled);
+    background: #fff; color: #222; text-align: center;
+  }
   /* Gradient strip to the right of the panel: cells fade out as they slide under it */
   .gutter.left::after {
     content: ''; position: absolute; top: 0; bottom: 0; left: 100%;
@@ -75,7 +92,7 @@
   }
 
   .remove, .dup {
-    width: 26px; height: 26px; border-radius: 50%; padding: 0;
+    width: 24px; height: 24px; border-radius: 50%; padding: 0;
     border: 1px solid var(--panel-btn); background: transparent;
     color: var(--panel-text); font-size: 16px; line-height: 1;
     cursor: pointer; opacity: 0.45; transition: opacity .15s;
@@ -155,19 +172,18 @@
   const STORE_KEY = 'chord-grid-v1';
 
   const rowsEl = document.getElementById('rows');
-  let rows = load() || [newRow()];
 
-  function newRow() { return new Array(TOTAL).fill(0); }
+  // Each row: { label: string|null, cells: [36 values] }
+  // label null = default "Row N" (numbered by position)
+  function newRow() { return { label: null, cells: new Array(TOTAL).fill(0) }; }
+  const defaultLabel = r => `Row ${r + 1}`;
 
   function load() {
-    try {
-      const data = JSON.parse(localStorage.getItem(STORE_KEY));
-      if (Array.isArray(data) && data.length && data.every(r => Array.isArray(r) && r.length === TOTAL)) return data;
-    } catch (e) {}
+    try { return parseRows(JSON.parse(localStorage.getItem(STORE_KEY))); } catch (e) {}
     return null;
   }
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(rows)); } catch (e) {}
+    try { localStorage.setItem(STORE_KEY, JSON.stringify({ version: 2, rows })); } catch (e) {}
   }
 
   // Cell value = spelling + (chord tone ? 10 : 0)
@@ -210,6 +226,13 @@
 
       const left = document.createElement('div');
       left.className = 'gutter left';
+
+      const label = document.createElement('div');
+      label.className = 'label';
+      label.textContent = row.label || defaultLabel(r);
+      label.title = (row.label || defaultLabel(r)) + ' (click to rename)';
+      label.onclick = () => editLabel(row, r, label);
+
       const rm = document.createElement('button');
       rm.className = 'remove';
       rm.textContent = '×';
@@ -220,13 +243,20 @@
       dup.className = 'dup';
       dup.textContent = '⧉';
       dup.title = 'Duplicate row (adds copy at the end)';
-      dup.onclick = () => { rows.push(row.slice()); save(); render(); };
-      left.append(rm, dup);
+      dup.onclick = () => {
+        rows.push({ label: row.label, cells: row.cells.slice() });
+        save(); render();
+      };
+      const btns = document.createElement('div');
+      btns.className = 'btns';
+      btns.append(rm, dup);
+      left.append(label, btns);
 
       const cells = document.createElement('div');
       cells.className = 'cells';
-      const btns = [];
-      row.forEach((state, i) => {
+      const data = row.cells;
+      const cellBtns = [];
+      data.forEach((state, i) => {
         const pos = i % PER;
         const btn = document.createElement('button');
         btn.className = 'cell';
@@ -237,19 +267,19 @@
         const applyAll = v => {
           for (let seg = 0; seg < SEGMENTS; seg++) {
             const j = seg * PER + pos;
-            row[j] = v;
-            paintCell(btns[j], v, pos);
+            data[j] = v;
+            paintCell(cellBtns[j], v, pos);
           }
           save();
         };
         btn.onclick = e => {
-          applyAll(e.shiftKey ? toggleChord(row[i]) : clickValue(row[i], pos));
+          applyAll(e.shiftKey ? toggleChord(data[i]) : clickValue(data[i], pos));
         };
         btn.oncontextmenu = e => {
           e.preventDefault();
-          applyAll(toggleChord(row[i]));
+          applyAll(toggleChord(data[i]));
         };
-        btns.push(btn);
+        cellBtns.push(btn);
         cells.appendChild(btn);
       });
 
@@ -261,6 +291,33 @@
     });
   }
 
+  // Swap the label for a text input. Enter/blur saves, Escape cancels.
+  // An empty name (or the default "Row N") goes back to the default numbering.
+  function editLabel(row, r, labelEl) {
+    const input = document.createElement('input');
+    input.className = 'label-input';
+    input.value = row.label || defaultLabel(r);
+    labelEl.replaceWith(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = commit => {
+      if (done) return;
+      done = true;
+      if (commit) {
+        const v = input.value.trim();
+        row.label = v && v !== defaultLabel(r) ? v : null;
+        save();
+      }
+      render();
+    };
+    input.onkeydown = e => {
+      if (e.key === 'Enter') finish(true);
+      else if (e.key === 'Escape') finish(false);
+    };
+    input.onblur = () => finish(true);
+  }
+
   document.getElementById('add').onclick = () => {
     rows.push(newRow());
     save();
@@ -268,20 +325,37 @@
   };
 
   // --- JSON export / import ---
-  // File format: { "version": 1, "rows": [[36 values], ...] }
-  // Values: 0 empty, 1 natural/sharp, 2 flat; +10 = chord tone (11, 12)
+  // File format (v2): { "version": 2, "rows": [{ "label": "Verse", "cells": [36 values] }, ...] }
+  //   "label" is omitted for rows that use the default "Row N" name.
+  // Also reads v1 files: { "version": 1, "rows": [[36 values], ...] } (or a bare array)
+  // Cell values: 0 empty, 1 natural/sharp, 2 flat; +10 = chord tone (11, 12)
   const VALID = new Set([0, 1, 2, 11, 12]);
 
-  function isValidRows(data) {
-    return Array.isArray(data) && data.length > 0 && data.every(r =>
-      Array.isArray(r) && r.length === TOTAL &&
-      r.every((v, i) => VALID.has(v) && (spelling(v) !== 2 || (i % PER) in FLAT)));
+  function validCells(c) {
+    return Array.isArray(c) && c.length === TOTAL &&
+      c.every((v, i) => VALID.has(v) && (spelling(v) !== 2 || (i % PER) in FLAT));
   }
+
+  // Returns rows in the internal format, or null if the data isn't valid
+  function parseRows(data) {
+    const list = Array.isArray(data) ? data : data && data.rows;
+    if (!Array.isArray(list) || !list.length) return null;
+    const out = list.map(r => {
+      if (Array.isArray(r)) return { label: null, cells: r }; // v1
+      if (!r || typeof r !== 'object') return null;
+      const label = typeof r.label === 'string' && r.label.trim() ? r.label.trim() : null;
+      return { label, cells: r.cells };
+    });
+    return out.every(r => r && validCells(r.cells)) ? out : null;
+  }
+
+  let rows = load() || [newRow()];
 
   document.getElementById('export').onclick = () => {
     // One row per line, so the file stays readable
-    const json = '{\n  "version": 1,\n  "rows": [\n' +
-      rows.map(r => '    ' + JSON.stringify(r)).join(',\n') + '\n  ]\n}\n';
+    const json = '{\n  "version": 2,\n  "rows": [\n' +
+      rows.map(r => '    ' + JSON.stringify(r.label ? { label: r.label, cells: r.cells } : { cells: r.cells }))
+        .join(',\n') + '\n  ]\n}\n';
     const blob = new Blob([json], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -298,8 +372,8 @@
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
-      const loaded = Array.isArray(data) ? data : data && data.rows;
-      if (!isValidRows(loaded)) throw new Error('not a chord grid file');
+      const loaded = parseRows(data);
+      if (!loaded) throw new Error('not a chord grid file');
       rows = loaded;
       save();
       render();
