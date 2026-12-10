@@ -92,9 +92,26 @@
     color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer;
   }
   .add:hover { color: var(--filled); border-color: var(--filled); }
+
+  /* Save / load toolbar, fixed in the top-right corner */
+  .toolbar {
+    position: fixed; top: 16px; right: 16px; z-index: 3;
+    display: flex; gap: 8px;
+  }
+  .toolbar button {
+    padding: 6px 12px; border-radius: 6px;
+    border: 1px solid var(--line); background: #fff;
+    color: #444; font: 14px system-ui, sans-serif; cursor: pointer;
+  }
+  .toolbar button:hover { color: var(--filled); border-color: var(--filled); }
 </style>
 </head>
 <body>
+  <div class="toolbar">
+    <button id="export" title="Download the grid as a JSON file">Save</button>
+    <button id="import" title="Load a grid from a JSON file">Load</button>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+  </div>
   <div class="board" id="board">
     <div class="guide g1"></div>
     <div class="guide g2"></div>
@@ -221,6 +238,47 @@
     rows.push(newRow());
     save();
     render();
+  };
+
+  // --- JSON export / import ---
+  // File format: { "version": 1, "rows": [[36 values], ...] }
+  // Values: 0 empty, 1 natural/sharp, 2 flat; +10 = chord tone (11, 12)
+  const VALID = new Set([0, 1, 2, 11, 12]);
+
+  function isValidRows(data) {
+    return Array.isArray(data) && data.length > 0 && data.every(r =>
+      Array.isArray(r) && r.length === TOTAL &&
+      r.every((v, i) => VALID.has(v) && (spelling(v) !== 2 || (i % PER) in FLAT)));
+  }
+
+  document.getElementById('export').onclick = () => {
+    // One row per line, so the file stays readable
+    const json = '{\n  "version": 1,\n  "rows": [\n' +
+      rows.map(r => '    ' + JSON.stringify(r)).join(',\n') + '\n  ]\n}\n';
+    const blob = new Blob([json], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'chord-grid.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  const fileInput = document.getElementById('importFile');
+  document.getElementById('import').onclick = () => fileInput.click();
+  fileInput.onchange = async () => {
+    const file = fileInput.files[0];
+    fileInput.value = ''; // allow loading the same file again
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const loaded = Array.isArray(data) ? data : data && data.rows;
+      if (!isValidRows(loaded)) throw new Error('not a chord grid file');
+      rows = loaded;
+      save();
+      render();
+    } catch (e) {
+      alert('Could not load file: ' + e.message);
+    }
   };
 
   function centerMiddle() {
