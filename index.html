@@ -146,10 +146,21 @@
     color: #444; font: 14px system-ui, sans-serif; cursor: pointer;
   }
   .toolbar button:hover { color: var(--filled); border-color: var(--filled); }
+  .toolbar .key {
+    display: flex; align-items: center; gap: 6px; margin-right: 8px;
+    color: #444; font: 14px system-ui, sans-serif;
+  }
+  .toolbar select {
+    padding: 5px 6px; border-radius: 6px; border: 1px solid var(--line);
+    background: #fff; color: #222; font: 14px system-ui, sans-serif; cursor: pointer;
+  }
 </style>
 </head>
 <body>
   <div class="toolbar">
+    <label class="key" title="Which note is 1 (Ctrl+click a cell to hear it)">1 =
+      <select id="key"></select>
+    </label>
     <button id="export" title="Download the grid as a JSON file">Save</button>
     <button id="import" title="Load a grid from a JSON file">Load</button>
     <input type="file" id="importFile" accept=".json,application/json" hidden>
@@ -178,12 +189,36 @@
   function newRow() { return { label: null, cells: new Array(TOTAL).fill(0) }; }
   const defaultLabel = r => `Row ${r + 1}`;
 
-  function load() {
-    try { return parseRows(JSON.parse(localStorage.getItem(STORE_KEY))); } catch (e) {}
+  // --- Key / sound ---
+  // sounds/<midi>.mp3 exist for MIDI 30..90, so a 36-note row can start at 30..55.
+  // For each key we use the root that puts the middle segment's "1" between
+  // F#3 (54) and F4 (65), i.e. around middle C: row roots 42 (F#2) .. 53 (F3).
+  const KEYS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  let keyPc = 0; // pitch class of "1"
+  const rootMidi = () => 42 + ((keyPc - 6 + 12) % 12);
+
+  function playCell(i) {
+    const a = new Audio(`sounds/${rootMidi() + i}.mp3`);
+    a.play().catch(() => {});
+  }
+
+  function parseKey(data) {
+    const k = data && !Array.isArray(data) ? KEYS.indexOf(data.key) : -1;
+    return k >= 0 ? k : null;
+  }
+
+  const keySelect = document.getElementById('key');
+  KEYS.forEach((k, pc) => keySelect.add(new Option(k, pc)));
+  keySelect.onchange = () => { keyPc = +keySelect.value; save(); };
+
+  function loadStored() {
+    try { return JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) {}
     return null;
   }
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify({ version: 2, rows })); } catch (e) {}
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({ version: 2, key: KEYS[keyPc], rows }));
+    } catch (e) {}
   }
 
   // Cell value = spelling + (chord tone ? 10 : 0)
@@ -260,7 +295,7 @@
         const pos = i % PER;
         const btn = document.createElement('button');
         btn.className = 'cell';
-        btn.title = 'Click: change note · Right-click or Shift+click: scale tone ↔ chord tone';
+        btn.title = 'Click: change note · Right-click or Shift+click: scale tone ↔ chord tone · Ctrl+click: play';
         if (i === PER - 1 || i === 2 * PER - 1) btn.classList.add('seam');
         paintCell(btn, state, pos);
         // Apply the same new value to this position in all 3 segments
@@ -273,10 +308,13 @@
           save();
         };
         btn.onclick = e => {
+          if (e.ctrlKey || e.metaKey) { playCell(i); return; }
           applyAll(e.shiftKey ? toggleChord(data[i]) : clickValue(data[i], pos));
         };
         btn.oncontextmenu = e => {
           e.preventDefault();
+          // On macOS Ctrl+click arrives as a context menu event
+          if (e.ctrlKey) { playCell(i); return; }
           applyAll(toggleChord(data[i]));
         };
         cellBtns.push(btn);
@@ -349,11 +387,14 @@
     return out.every(r => r && validCells(r.cells)) ? out : null;
   }
 
-  let rows = load() || [newRow()];
+  const stored = loadStored();
+  let rows = parseRows(stored) || [newRow()];
+  keyPc = parseKey(stored) ?? 0;
+  keySelect.value = keyPc;
 
   document.getElementById('export').onclick = () => {
     // One row per line, so the file stays readable
-    const json = '{\n  "version": 2,\n  "rows": [\n' +
+    const json = '{\n  "version": 2,\n  "key": ' + JSON.stringify(KEYS[keyPc]) + ',\n  "rows": [\n' +
       rows.map(r => '    ' + JSON.stringify(r.label ? { label: r.label, cells: r.cells } : { cells: r.cells }))
         .join(',\n') + '\n  ]\n}\n';
     const blob = new Blob([json], { type: 'application/json' });
@@ -375,6 +416,8 @@
       const loaded = parseRows(data);
       if (!loaded) throw new Error('not a chord grid file');
       rows = loaded;
+      const k = parseKey(data);
+      if (k !== null) { keyPc = k; keySelect.value = k; }
       save();
       render();
     } catch (e) {
