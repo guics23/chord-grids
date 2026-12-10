@@ -52,7 +52,8 @@
     flex: none;
     display: flex; align-items: center; justify-content: center; gap: 4px;
   }
-  .gutter.left { position: sticky; left: 0; z-index: 1; }
+  /* Opaque so cells scrolled underneath are hidden */
+  .gutter.left { position: sticky; left: 0; z-index: 1; background: var(--bg); }
 
   .remove, .dup {
     width: 26px; height: 26px; border-radius: 50%; padding: 0;
